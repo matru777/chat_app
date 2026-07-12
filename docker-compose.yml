@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: chat_postgres
+    environment:
+      POSTGRES_USER: chat_admin
+      POSTGRES_PASSWORD: supersecretpassword    
+      POSTGRES_DB: enterprise_chat
+    ports:
+      # Format is "Host_Port:Container_Port"
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chat_admin -d enterprise_chat"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: chat_redis
+    ports:
+      # Since 6379 and 6380 are busy on your machine, we expose it on 6381.
+      # Inside the container, Redis still thinks it's running on 6379.
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pg_data:
