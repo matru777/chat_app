@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     REDIS_HOST: str = "localhost"
     REDIS_PORT: int = 6381
+    REDIS_URL: str = "redis://localhost:6381/0"
 
     OPENAI_API_KEY: str
 

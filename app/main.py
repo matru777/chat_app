@@ -7,7 +7,11 @@ from app.api.workspaces import router as workspace_router
 from app.api.channels import router as channel_router
 from app.api.messages import router as message_router
 from app.api.websockets import router as ws_router
+import asyncio
+import json
 
+from app.core.redis import redis_client
+from app.core.websockets import manager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -15,14 +19,30 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+async def redis_listener():
+    """Background task that constantly listens to the Redis channel."""
+    pubsub = redis_client.pubsub()
+    await pubsub.subscribe("chat_updates")
+
+    async for message in pubsub.listen():
+        if message["type"] == "message":
+            
+            payload = json.loads(message["data"])
+            channel_id = payload["channel_id"]
+            message_data = payload["message"]
+            
+            await manager._push_to_local_websockets(channel_id, message_data)
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info(f"🚀 Starting {settings.PROJECT_NAME} v{settings.VERSION}")
     logger.info(f"Connecting to database at {settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}")
+    listener_task = asyncio.create_task(redis_listener())
 
     yield
 
     logger.info("🛑 Shutting down the Chat Application...")
+    listener_task.cancel()
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

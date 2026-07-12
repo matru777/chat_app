@@ -1,5 +1,7 @@
 from fastapi import WebSocket
 from typing import Dict, List, Any
+import json
+from app.core.redis import publish_message
 
 class ConnectionManager():
     def __init__(self):
@@ -24,12 +26,20 @@ class ConnectionManager():
                 del self.active_connections[channel_id]
 
     async def broadcast_to_channel(self, channel_id: str, message_data: Any):
-        """Called by our REST API to push a new message to everyone in the channel."""
+        """
+        Instead of pushing to local RAM immediately, this now 
+        hands the message off to Redis so ALL servers can see it.
+        """
+        await publish_message(channel_id, message_data)
 
+    async def push_to_local_websockets(self, channel_id: str, message_data: Any):
+        """
+        This is a new internal method that actually sends the JSON to the user's screen.
+        Only Redis Listener (which we will build next) is allowed to call this!
+        """
         if channel_id in self.active_connections:
             for connection in self.active_connections[channel_id]:
-
-                await connection.send_json(message_data)
+                 await connection.send_json(message_data)
 
 manager = ConnectionManager()
     
