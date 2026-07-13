@@ -32,9 +32,9 @@ async def websocket_endpoint(
         await websocket.close(code=1008)
         return
     
-    await manager.connect(websocket, channel_id)
+    await manager.connect(websocket, channel_id, user_id)
 
     try:
         data = await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket, channel_id)
+        manager.disconnect(websocket, channel_id, user_id)

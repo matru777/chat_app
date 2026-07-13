@@ -16,6 +16,10 @@ from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.models.channel import Channel, ChannelMember
 from app.models.message import Message
+from app.models.direct_conversation import DirectConversation, DirectConversationMember
+from app.models.message_mentions import MessageMention
+from app.models.document import Document
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config

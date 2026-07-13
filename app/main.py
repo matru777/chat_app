@@ -7,12 +7,15 @@ from app.api.workspaces import router as workspace_router
 from app.api.channels import router as channel_router
 from app.api.messages import router as message_router
 from app.api.websockets import router as ws_router
+from app.api.direct_conversations import router as dm_router
+from app.api.search import router as search_router
+from app.api.documents import router as documents_router
 import asyncio
 import json
 
 from app.core.redis import redis_client
 from app.core.websockets import manager
-
+from app.core.minio import ensure_bucket_exists
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - [%(levelname)s] - %(name)s - %(message)s",
@@ -38,6 +41,7 @@ async def lifespan(app: FastAPI):
     logger.info(f"🚀 Starting {settings.PROJECT_NAME} v{settings.VERSION}")
     logger.info(f"Connecting to database at {settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}")
     listener_task = asyncio.create_task(redis_listener())
+    ensure_bucket_exists()
 
     yield
 
@@ -55,6 +59,9 @@ app.include_router(workspace_router)
 app.include_router(channel_router)
 app.include_router(message_router)
 app.include_router(ws_router)
+app.include_router(dm_router)
+app.include_router(search_router)
+app.include_router(documents_router)
 
 @app.get("/health")
 async def health_check():

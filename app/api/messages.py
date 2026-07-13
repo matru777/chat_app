@@ -12,6 +12,8 @@ from app.models.channel import Channel, ChannelMember
 from app.schemas.message import MessageCreate, MessageResponse
 from app.core.websockets import manager
 from app.workers.tasks import send_offline_email_notification
+from app.models.message_mentions import MessageMention
+from app.workers.tasks import notify_mentioned_users
 
 router = APIRouter(prefix="/channels", tags=["Messages"])
 
@@ -56,6 +58,15 @@ async def send_message(
     db.add(new_message)
     await db.commit()
     await db.refresh(new_message)
+
+    if message_in.mentioned_user_ids:
+        for mentioned_uid in message_in.mentioned_user_ids:
+            mention = MessageMention(message_id=new_message.id, mentioned_user_id=mentioned_uid)
+            db.add(mention)
+        await db.commit()
+
+        string_uids = [str(uid) for uid in message_in.mentioned_user_ids]
+        notify_mentioned_users.delay(str(current_user.id), string_uids, message_in.content)
 
     message_data = MessageResponse.model_validate(new_message).model_dump(mode="json")
     await manager.broadcast_to_channel(channel_id, message_data)

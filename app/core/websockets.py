@@ -2,12 +2,13 @@ from fastapi import WebSocket
 from typing import Dict, List, Any
 import json
 from app.core.redis import publish_message
+import app.core.presence as presence
 
 class ConnectionManager():
     def __init__(self):
         self.active_connections: Dict[str,List[WebSocket]]={}
 
-    async def connect(self, websocket: WebSocket, channel_id: str):
+    async def connect(self, websocket: WebSocket, channel_id: str, user_id: str):
         """Called when a user opens the app and connects."""
         await websocket.accept()
     
@@ -16,7 +17,9 @@ class ConnectionManager():
             
         self.active_connections[channel_id].append(websocket)
 
-    def disconnect(self, websocket: WebSocket, channel_id: str):
+        await presence.mark_user_online(user_id)
+
+    async def disconnect(self, websocket: WebSocket, channel_id: str, user_id: str):
         """Called when a user closes the app or loses internet."""
         if channel_id in self.active_connections:
             if websocket in self.active_connections[channel_id]:
@@ -24,6 +27,8 @@ class ConnectionManager():
 
             if not self.active_connections[channel_id]:
                 del self.active_connections[channel_id]
+
+        await presence.mark_user_offline(user_id)
 
     async def broadcast_to_channel(self, channel_id: str, message_data: Any):
         """

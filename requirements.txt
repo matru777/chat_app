@@ -31,3 +31,5 @@ httpx==0.28.1
 
 anyio==4.8.0
 celery==5.3.6
+minio==7.2.4
+python-multipart==0.0.9
