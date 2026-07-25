@@ -1,50 +1,79 @@
 # Echo Backend Architecture
 
-Echo is a distributed real-time chat application built with FastAPI, PostgreSQL, and Redis. It is designed to demonstrate horizontal scalability, efficient database querying, and integrated AI features.
+Echo is a distributed real-time chat application built with FastAPI, PostgreSQL, and Redis. It is designed to demonstrate horizontal scalability, efficient database querying, and integrated AI features. The backend is structured to solve common scaling bottlenecks in real-time communication systems.
 
-## Technical Implementation Overview
+---
 
-This project implements a multi-tenant chat architecture and a Retrieval-Augmented Generation (RAG) pipeline. Below is the technical breakdown of the backend systems implemented.
+## 1. System Architecture Overview
 
-### 1. Data Isolation & Access Control (RBAC)
-* **Authentication:** Stateless authentication using JWTs and Passlib (bcrypt) for password hashing. Password hashing is decoupled from WebSocket endpoints to prevent CPU bottlenecking during connection storms.
-* **Multi-Tenancy:** Data is logically isolated using a Workspaces model. Users cannot access data from Workspaces they do not belong to.
-* **Granular Permissions:** Channels and Direct Messages implement strict membership tables. API routes use dependency injection to verify membership before returning any data.
+The system operates across several decoupled layers to ensure high availability and responsiveness:
 
-### 2. High-Performance Querying & Pagination
-* **Cursor-Based Pagination:** Replaces standard `OFFSET/LIMIT` pagination to prevent full table scans when fetching chat history.
-* **Composite B-Tree Indexes:** A composite index on `(channel_id, created_at DESC)` ensures that fetching the 50 most recent messages for any channel or DM requires an execution time of < 0.1ms on a 100k+ row dataset.
+* **API & WebSocket Layer:** Stateless FastAPI nodes handle incoming HTTP REST requests and maintain persistent WebSocket connections in memory.
+* **Storage Layer:** A PostgreSQL database serves as the single source of truth for users, channels, workspaces, and chat history.
+* **Messaging Backplane:** A Redis server provides a Pub/Sub mechanism to broadcast events across the isolated FastAPI nodes.
+* **Asynchronous Workers:** Celery workers (backed by Redis) handle long-running, CPU-intensive, or network-bound tasks out of band.
 
-### 3. Real-Time Distributed WebSockets
-* **Stateless Nodes:** The FastAPI servers do not hold global state. WebSocket connections are managed locally in memory on the node the user connects to.
-* **Redis Pub/Sub Backplane:** When a message is sent to an API endpoint, it is persisted to PostgreSQL and the payload is published to a Redis channel. A background listener on every node receives this broadcast and routes the message to the appropriate local WebSockets.
-* **Connection Pool Optimization:** Database sessions (`AsyncSessionLocal`) are explicitly closed after verifying a WebSocket connection, ensuring long-living WebSockets do not cause database connection pool starvation under concurrent load.
+---
 
-### 4. Background Processing (Celery)
-* **Asynchronous Task Queues:** Heavy workloads (such as generating LLM thread summaries, parsing files, or sending offline emails) are pushed to Celery workers backed by Redis. This keeps the main FastAPI event loops unblocked for real-time traffic.
+## 2. Core Messaging & Real-Time Pipeline
 
-### 5. Workspace AI & RAG Pipeline
-* **Privacy-Aware Search:** AI features strictly enforce PostgreSQL channel permissions. The AI can only retrieve messages, thread summaries, and documents that the requesting user is legally allowed to see.
-* **Full-Text Search:** Implements PostgreSQL `TSVECTOR` and GIN Indexes to perform rapid keyword and semantic searches across historical messages.
-* **OpenAI Tool Calling:** The "Workspace AI" acts as an agent, using function calling to decide when to query the database for past context or pending action items before returning a response to the user.
+The foundational chat features are engineered to handle high concurrency and strict data isolation.
 
-## Performance Benchmarks
+### Authentication & Security
+* **Stateless JWTs:** User authentication is handled via stateless JSON Web Tokens.
+* **Decoupled Hashing:** Password hashing (using bcrypt via Passlib) is intentionally separated from the WebSocket connection flow. This prevents CPU bottlenecks and thread starvation when a large number of users attempt to connect simultaneously.
 
-The system was benchmarked using a 100,000+ row dataset and 4 load-balanced FastAPI nodes.
+### Multi-Tenancy & Access Control
+* **Workspace Isolation:** All data is strictly segregated by Workspaces. Users cannot query channels or messages outside their authenticated Workspace.
+* **Role-Based Access Control (RBAC):** Access to specific public channels, private channels, and Direct Messages is governed by explicit membership junction tables in PostgreSQL. API endpoints utilize FastAPI dependency injection to verify these constraints before executing queries.
 
-| Metric | Result |
-| :--- | :--- |
-| **Concurrent Users** | 100 Distinct Connections |
-| **End-to-End Latency (Avg)** | 45.38 ms |
-| **End-to-End Latency (P95)** | 61.64 ms |
-| **DB Cursor Fetch Time** | < 0.05 ms |
+### Distributed WebSocket Pipeline
+* **Stateless Nodes:** FastAPI instances do not hold global application state. WebSocket connections are managed locally within the memory of the node the user connects to.
+* **Redis Pub/Sub Routing:** When a user sends a message via a standard HTTP POST request, the node persists the message to PostgreSQL and immediately publishes the payload to a `chat_updates` Redis channel. A background asyncio listener on every node consumes this channel and broadcasts the message to the appropriate local WebSockets. This allows the system to scale horizontally by simply adding more FastAPI nodes.
+* **Connection Pool Resiliency:** A common failure point in WebSocket applications is holding a database connection open for the lifetime of the socket, leading to connection pool exhaustion. Echo prevents this by acquiring an `AsyncSession` only during the initial handshake to verify permissions, explicitly closing it, and keeping the WebSocket alive in memory without a persistent database lock.
 
-## Local Setup & Execution
+### Database Design & Query Optimization
+* **Cursor-Based Pagination:** Standard `OFFSET/LIMIT` pagination degrades significantly on large tables. Echo implements cursor-based pagination using the `created_at` timestamp to ensure constant-time data retrieval as chat history grows.
+* **Composite B-Tree Indexing:** A composite index on `(channel_id, created_at DESC)` ensures that database scans for historical messages are restricted to the exact subset required. This optimization reduces query execution time to under 0.1ms, even on tables exceeding 100,000 rows.
+* **Data Integrity:** Strict PostgreSQL `CHECK` constraints ensure that a message belongs to either a channel or a direct conversation, but never both or neither.
+
+---
+
+## 3. Asynchronous Tasks & AI Pipeline
+
+To prevent real-time messaging from being delayed by heavy operations, the backend utilizes Celery for background processing and implements a sophisticated Retrieval-Augmented Generation (RAG) pipeline.
+
+### Background Task Processing
+* **Celery Integration:** Tasks that do not require an immediate HTTP response (e.g., sending offline email notifications, generating thread summaries, and indexing documents) are offloaded to a Celery queue.
+* **Worker Independence:** Celery workers process these tasks asynchronously, ensuring the main FastAPI event loops remain entirely dedicated to I/O and WebSocket broadcasting.
+
+### Privacy-Aware Retrieval-Augmented Generation (RAG)
+* **Workspace AI Agent:** The application includes a dedicated AI assistant powered by OpenAI function calling. The AI acts as an intelligent agent capable of querying historical workspace data to answer questions.
+* **Strict Permission Enforcement:** Before the AI executes a search query against the database, the backend calculates the exact set of channels and direct messages the requesting user is legally allowed to access. These `allowed_channel_ids` are injected as forced constraints into the SQL query, guaranteeing that the AI cannot leak private data.
+* **Full-Text Semantic Search:** The backend implements PostgreSQL `TSVECTOR` data types and GIN (Generalized Inverted Index) indexes. This allows the AI to perform rapid, full-text semantic searches across massive amounts of historical chat data, thread summaries, and documents to construct its context window.
+* **Action Item Extraction:** The AI pipeline can automatically parse conversational threads to extract pending tasks and action items, storing them in the database for users to query later.
+
+---
+
+## 4. Performance Benchmarks
+
+The system was load-tested using a 100,000+ row dataset across a 4-node distributed local cluster to measure the efficiency of the architecture.
+
+| Metric | Result | Description |
+| :--- | :--- | :--- |
+| **Concurrent Users** | 100 Connections | Distinct users connected simultaneously across 4 independent server nodes. |
+| **End-to-End Latency (Avg)** | 45.38 ms | Time elapsed from HTTP POST to WebSocket delivery on a different node. |
+| **End-to-End Latency (P95)** | 61.64 ms | 95% of all distributed messages were delivered in under 61.64 milliseconds. |
+| **DB Cursor Fetch Time** | < 0.05 ms | Time to fetch 50 historical messages utilizing the composite B-Tree index. |
+
+---
+
+## 5. Local Setup & Execution
 
 ### Prerequisites
 * Python 3.10+
-* PostgreSQL running locally (default port 5433)
-* Redis running locally (default port 6381)
+* PostgreSQL (Running locally)
+* Redis (Running locally)
 
 ### Installation
 ```bash
@@ -54,14 +83,19 @@ pip install -r requirements.txt
 ```
 
 ### Database Migrations
+Initialize the database schema:
 ```bash
 alembic upgrade head
 ```
 
 ### Running the Distributed Cluster
-To simulate a multi-node deployment locally, run the provided batch script. This launches 4 independent Uvicorn instances on ports 8000, 8001, 8002, and 8003.
+To simulate a multi-node production environment locally, execute the provided batch script. This launches 4 independent Uvicorn instances on ports 8000, 8001, 8002, and 8003.
 
 ```powershell
 .\start_distributed.bat
 ```
-*(To run background AI tasks, execute `celery -A app.workers.celery_worker.celery_app worker --loglevel=info --pool=solo` in a separate terminal).*
+
+To enable the AI pipeline and offline processing, start the Celery worker in a separate terminal:
+```powershell
+celery -A app.workers.celery_worker.celery_app worker --loglevel=info --pool=solo
+```
