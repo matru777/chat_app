@@ -19,8 +19,8 @@ class ChannelMemberResponse(BaseModel):
     channel_id: UUID
     user_id: UUID
     joined_at: datetime
+    username: Optional[str] = None
     is_online: Optional[bool] = None
     last_seen: Optional[float] = None
     
     model_config = ConfigDict(from_attributes=True)
-    

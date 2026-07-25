@@ -14,6 +14,10 @@ from app.core.websockets import manager
 from app.workers.tasks import send_offline_email_notification
 from app.models.message_mentions import MessageMention
 from app.workers.tasks import notify_mentioned_users
+from app.workers.tasks import index_message_to_qdrant
+from app.workers.tasks import generate_thread_summary
+from sqlalchemy import select, func, or_
+
 
 router = APIRouter(prefix="/channels", tags=["Messages"])
 
@@ -69,10 +73,21 @@ async def send_message(
         notify_mentioned_users.delay(str(current_user.id), string_uids, message_in.content)
 
     message_data = MessageResponse.model_validate(new_message).model_dump(mode="json")
+    message_data["author_username"] = current_user.username
     await manager.broadcast_to_channel(channel_id, message_data)
 
     send_offline_email_notification.delay(str(current_user.id), message_in.content)
-        
+    index_message_to_qdrant.delay(str(new_message.id))
+
+    if new_message.parent_message_id:
+        replies_result = await db.execute(
+            select(func.count(Message.id)).where(Message.parent_message_id == new_message.parent_message_id)
+        )
+        reply_count = replies_result.scalar()
+
+        if reply_count > 0 and reply_count % 3 == 0:
+            generate_thread_summary.delay(str(new_message.parent_message_id))
+
     return new_message
 
 @router.get("/{channel_id}/messages",  response_model=List[MessageResponse])
@@ -88,13 +103,19 @@ async def get_messages(
     Fetches message history using high-performance cursor pagination.
     """
 
-    query = select(Message).where(Message.channel_id == channel_id).where(Message.parent_message_id == None)
+    query = select(Message, User.username).join(User, Message.user_id == User.id).where(Message.channel_id == channel_id).where(Message.parent_message_id == None)
     if cursor:
         query = query.where(Message.created_at < cursor)
     query = query.order_by(desc(Message.created_at)).limit(limit)
     result = await db.execute(query)
-    messages = result.scalars().all()
-    return messages
+    
+    response = []
+    for msg, uname in result.all():
+        msg_dict = msg.__dict__.copy()
+        msg_dict["author_username"] = uname
+        response.append(msg_dict)
+        
+    return response
 
 @router.get("/{channel_id}/messages/{parent_message_id}/replies", response_model=List[MessageResponse])
 async def get_thread_replies(
@@ -108,7 +129,7 @@ async def get_thread_replies(
     
     """Fetches a specific thread using cursor pagination."""
 
-    query = select(Message).where(Message.parent_message_id == parent_message_id)
+    query = select(Message, User.username).join(User, Message.user_id == User.id).where(Message.parent_message_id == parent_message_id)
     
     if cursor:
         query = query.where(Message.created_at < cursor)
@@ -116,4 +137,11 @@ async def get_thread_replies(
     query = query.order_by(desc(Message.created_at)).limit(limit)
     
     result = await db.execute(query)
-    return result.scalars().all()
+    
+    response = []
+    for msg, uname in result.all():
+        msg_dict = msg.__dict__.copy()
+        msg_dict["author_username"] = uname
+        response.append(msg_dict)
+        
+    return response

@@ -19,6 +19,8 @@ from app.models.message import Message
 from app.models.direct_conversation import DirectConversation, DirectConversationMember
 from app.models.message_mentions import MessageMention
 from app.models.document import Document
+from app.models.thread_summary import ThreadSummary
+from app.models.action_item import ActionItem
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

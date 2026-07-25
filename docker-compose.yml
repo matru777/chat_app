@@ -45,7 +45,15 @@ services:
       - minio_data:/data
     command: server /data --console-address ":9001"
 
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: chat_qdrant
+    ports:
+      - "6335:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
 
 volumes:
   pg_data:
   minio_data:
+  qdrant_data:

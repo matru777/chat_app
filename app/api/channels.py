@@ -104,17 +104,18 @@ async def get_channel_members(
 ):
     """Fetches all members of a channel and merges their live Redis presence."""
     members_result = await db.execute(
-        select(ChannelMember).where(ChannelMember.channel_id == channel_id)
+        select(ChannelMember, User.username).join(User, ChannelMember.user_id == User.id).where(ChannelMember.channel_id == channel_id)
     )
-    members = members_result.scalars().all()
+    members_with_names = members_result.all()
 
-    user_ids = [str(member.user_id) for member in members]
+    user_ids = [str(member.user_id) for member, _ in members_with_names]
     presence_data = await get_multiple_users_presence(user_ids)
 
     response_list = []
-    for member in members:
+    for member, username in members_with_names:
         uid = str(member.user_id)
         member_dict = member.__dict__.copy()
+        member_dict["username"] = username
         
         if uid in presence_data:
             member_dict["is_online"] = presence_data[uid]["online"]
@@ -124,3 +125,80 @@ async def get_channel_members(
         
     return response_list
 
+from pydantic import BaseModel
+
+class InviteRequest(BaseModel):
+    user_id: str
+
+@router.post("/{channel_id}/invite", status_code=status.HTTP_201_CREATED)
+async def invite_to_channel(
+    channel_id: str,
+    request: InviteRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    channel = await db.get(Channel, channel_id)
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+        
+    if channel.is_public:
+        raise HTTPException(status_code=400, detail="Cannot invite to public channels. They are open to everyone.")
+
+    # Verify current user is a member of the private channel
+    is_member = await db.execute(
+        select(ChannelMember).where(ChannelMember.channel_id == channel.id, ChannelMember.user_id == current_user.id)
+    )
+    if not is_member.scalars().first():
+        raise HTTPException(status_code=403, detail="Not authorized to invite to this channel")
+        
+    # Check if target user is already a member
+    existing = await db.execute(
+        select(ChannelMember).where(ChannelMember.channel_id == channel.id, ChannelMember.user_id == request.user_id)
+    )
+    if existing.scalars().first():
+        return {"message": "Already a member"}
+        
+    new_member = ChannelMember(channel_id=channel.id, user_id=request.user_id)
+    db.add(new_member)
+    await db.commit()
+    return {"message": "User invited successfully"}
+
+@router.get("/me", response_model=list[ChannelResponse])
+async def list_my_channels(
+    workspace_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Fetches ONLY channels (public or private) that the user has explicitly joined."""
+    query = (
+        select(Channel)
+        .join(ChannelMember, Channel.id == ChannelMember.channel_id)
+        .where(
+            Channel.workspace_id == workspace_id,
+            ChannelMember.user_id == current_user.id
+        )
+    )
+    result = await db.execute(query)
+    return result.scalars().all()
+
+@router.get("/", response_model=list[ChannelResponse])
+async def list_channels(
+    workspace_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Fetches public channels and private channels the user is a member of."""
+    from sqlalchemy import and_, or_
+    query = (
+        select(Channel)
+        .outerjoin(
+            ChannelMember, 
+            and_(Channel.id == ChannelMember.channel_id, ChannelMember.user_id == current_user.id)
+        )
+        .where(
+            Channel.workspace_id == workspace_id,
+            or_(Channel.is_public == True, ChannelMember.user_id != None)
+        )
+    )
+    result = await db.execute(query)
+    return result.scalars().all()

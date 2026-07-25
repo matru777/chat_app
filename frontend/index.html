@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise Chat</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+    <!-- Login Screen -->
+    <div id="auth-screen" class="glass-container active">
+        <form class="auth-box" id="auth-form" autocomplete="off">
+            <h1 id="auth-title">Welcome Back</h1>
+            <p id="auth-subtitle">Sign in to your workspace</p>
+            <input type="text" id="username-input" placeholder="Choose a username" style="display:none;" autocomplete="off">
+            <input type="email" id="email" placeholder="Email address" value="test@test.com" autocomplete="off">
+            <input type="password" id="password" placeholder="Password" value="password123" autocomplete="off">
+            <button type="submit" id="login-btn" class="primary-btn">Authenticate</button>
+            <div id="auth-error" class="error-text"></div>
+            <p style="text-align:center; margin-top:16px; cursor:pointer; color:var(--accent);" id="auth-toggle">Don't have an account? Register</p>
+        </form>
+    </div>
+
+    <!-- Workspace Hub Screen -->
+    <div id="workspace-screen" class="glass-container">
+        <div class="auth-box" style="max-width: 500px;">
+            <h1>Workspace Hub</h1>
+            <p>Select a workspace to join or create a new one.</p>
+            
+            <div id="workspace-list" style="margin-bottom: 24px; max-height: 200px; overflow-y: auto; display:flex; flex-direction:column; gap:8px;">
+                <!-- Dynamically populated -->
+            </div>
+            
+            <hr style="border: 1px solid var(--border); margin-bottom: 24px;">
+            
+            <h3>Create a New Workspace</h3>
+            <input type="text" id="new-workspace-name" placeholder="E.g. Engineering HQ" style="margin-top: 12px;" autocomplete="off">
+            <button id="create-workspace-btn" class="primary-btn">Create Workspace</button>
+        </div>
+    </div>
+
+    <!-- Main Chat Interface -->
+    <div id="app-screen" class="app-layout">
+        <!-- Sidebar -->
+        <nav class="sidebar">
+            <div class="workspace-header">
+                <h2 id="current-workspace-name">Loading Workspace...</h2>
+                <div id="current-user-badge" style="font-size: 11px; color: var(--accent); margin-top: 4px; padding: 4px 8px; background: rgba(255,255,255,0.05); border-radius: 4px; display: inline-block;">👤 Logged in as: -</div>
+            </div>
+            
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span>Channels</span>
+                    <button class="icon-btn" id="create-channel-btn">+</button>
+                </div>
+                <div class="channel-list" id="channel-list">
+                    <!-- Dynamic Channels -->
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span>Direct messages</span>
+                    <button class="icon-btn" id="create-dm-btn">+</button>
+                </div>
+                <div class="channel-list" id="dm-list">
+                    <!-- Dynamic DMs -->
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="section-header">
+                    <span>Apps</span>
+                </div>
+                <div class="channel-list">
+                    <div class="channel-item" id="sidebar-ai-btn">✨ Workspace AI</div>
+                </div>
+            </div>
+        </nav>
+        
+        <!-- Main Chat Area -->
+        <main class="chat-area">
+            <header class="chat-header">
+                <h3 id="current-chat-name">Select a conversation</h3>
+                <div class="header-actions">
+                    <button id="invite-channel-btn" class="primary-btn" style="display: none; padding: 6px 12px; font-size: 13px; width:auto;">➕ Invite</button>
+                    <button id="members-btn" class="secondary-button" style="display: none;">👥 Members</button>
+                </div>
+            </header>
+            
+            <div class="message-list" id="message-list">
+                <!-- Messages injected via JS -->
+            </div>
+            
+            <div class="input-area">
+                <div class="input-area-inner">
+                    <input type="text" id="message-input" placeholder="Message..." disabled autocomplete="off">
+                    <button id="send-btn" class="disabled-btn">➤</button>
+                </div>
+            </div>
+        </main>
+        
+        <!-- Members Panel (Right Sidebar) -->
+        <aside class="members-panel" id="members-panel">
+            <h3>Members</h3>
+            <div class="members-list" id="members-list">
+                <!-- Members injected here -->
+            </div>
+        </aside>
+    </div>
+
+    <!-- Modals -->
+    <!-- Channel Browser Modal -->
+    <dialog id="channel-browser-modal" class="modal" style="width: 450px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+            <h3>Channel Browser</h3>
+            <button class="primary-btn" id="show-create-channel-btn" style="width:auto; padding:6px 12px; font-size:12px;">Create New</button>
+        </div>
+        <div id="browser-channel-list" style="max-height: 300px; overflow-y: auto; display:flex; flex-direction:column; gap:8px;">
+            <!-- Channels populated here -->
+        </div>
+        <div class="modal-actions">
+            <button class="cancel-btn" id="close-browser-btn">Close</button>
+        </div>
+    </dialog>
+
+    <!-- Create Channel Modal -->
+    <dialog id="channel-modal" class="modal">
+        <h3>Create a Channel</h3>
+        <input type="text" id="new-channel-name" placeholder="Channel name (e.g. general)" autocomplete="off">
+        <select id="new-channel-privacy" class="dark-select">
+            <option value="public">Public (Open to everyone)</option>
+            <option value="private">Private (Invite only)</option>
+        </select>
+        <div class="modal-actions">
+            <button class="cancel-btn" id="cancel-channel-btn">Cancel</button>
+            <button class="primary-btn" id="submit-channel-btn">Create</button>
+        </div>
+    </dialog>
+
+    <!-- Create DM Modal -->
+    <dialog id="dm-modal" class="modal">
+        <h3>Start Direct Message</h3>
+        <select id="dm-user-select" class="dark-select">
+            <!-- Populated with workspace members -->
+        </select>
+        <div class="modal-actions">
+            <button class="cancel-btn" id="cancel-dm-btn">Cancel</button>
+            <button class="primary-btn" id="submit-dm-btn">Start Chat</button>
+        </div>
+    </dialog>
+
+    <!-- Invite Channel Modal -->
+    <dialog id="invite-channel-modal" class="modal">
+        <h3>Invite to Channel</h3>
+        <select id="invite-user-select" class="dark-select">
+            <!-- Populated with workspace members -->
+        </select>
+        <div class="modal-actions">
+            <button class="cancel-btn" id="cancel-invite-btn">Cancel</button>
+            <button class="primary-btn" id="submit-invite-btn">Invite</button>
+        </div>
+    </dialog>
+
+    <script src="/static/js/api.js"></script>
+    <script src="/static/js/ws.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

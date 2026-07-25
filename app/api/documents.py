@@ -13,6 +13,7 @@ from app.models.channel import Channel, ChannelMember
 from app.models.document import Document
 from app.schemas.document import DocumentResponse
 from app.core.minio import minio_client, BUCKET_NAME
+from app.workers.tasks import index_document_to_qdrant
 
 router = APIRouter(tags=["Documents"])
 logger = logging.getLogger(__name__)
@@ -77,7 +78,8 @@ async def upload_file(
 
     await db.commit()
     await db.refresh(new_doc)
-    
+    index_document_to_qdrant.delay(str(new_doc.id))
+
     return new_doc
 
 @router.get("/documents/{document_id}/download")

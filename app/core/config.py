@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6381/0"
 
     OPENAI_API_KEY: str
+    OPENAI_MODEL: str = "gpt-4o-mini"
 
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60

@@ -12,6 +12,7 @@ class MessageResponse(BaseModel):
     id: UUID
     content: str
     user_id: UUID
+    author_username: Optional[str] = None
     channel_id: Optional[UUID] = None
     direct_conversation_id: Optional[UUID] = None
     

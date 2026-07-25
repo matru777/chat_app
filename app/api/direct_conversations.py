@@ -17,6 +17,50 @@ from app.workers.tasks import send_offline_email_notification
 
 router = APIRouter(tags=["Direct Messages"])
 
+@router.get("/workspaces/{workspace_id}/direct_conversations", response_model=List[DirectConversationResponse])
+async def list_direct_conversations(
+    workspace_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Fetches all Direct Conversations the user is a part of in this workspace."""
+    # Step 1: Find conversations the user is in
+    query = (
+        select(DirectConversation.id, DirectConversation.workspace_id, DirectConversation.created_at)
+        .join(DirectConversationMember, DirectConversation.id == DirectConversationMember.conversation_id)
+        .where(
+            DirectConversation.workspace_id == workspace_id,
+            DirectConversationMember.user_id == current_user.id
+        )
+    )
+    result = await db.execute(query)
+    rows = result.all()
+    
+    response_list = []
+    for row in rows:
+        # For each conversation, find the OTHER member's username
+        other_member_query = (
+            select(User.username)
+            .join(DirectConversationMember, User.id == DirectConversationMember.user_id)
+            .where(
+                DirectConversationMember.conversation_id == row.id,
+                DirectConversationMember.user_id != current_user.id
+            )
+        )
+        other_member_result = await db.execute(other_member_query)
+        other_username = other_member_result.scalars().first()
+        
+        response_list.append(
+            DirectConversationResponse(
+                id=row.id,
+                workspace_id=row.workspace_id,
+                created_at=row.created_at,
+                other_member_name=other_username or "Unknown"
+            )
+        )
+        
+    return response_list
+
 @router.post("/workspaces/{workspace_id}/direct_conversations", response_model=DirectConversationResponse, status_code=status.HTTP_201_CREATED)
 async def create_direct_conversation(
     workspace_id: str,

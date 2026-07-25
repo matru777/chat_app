@@ -17,6 +17,7 @@ class WorkspaceMemberResponse(BaseModel):
     id: UUID
     workspace_id: UUID
     user_id: UUID
+    username: Optional[str] = None
     role: str
     joined_at: datetime
     is_online: Optional[bool] = None
