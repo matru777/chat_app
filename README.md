@@ -14,12 +14,12 @@ graph TD
     C1[Client A] -->|HTTPS / WSS| LB[Load Balancer / Proxy]
     C2[Client B] -->|HTTPS / WSS| LB
     
-    %% FastAPI Nodes
+    %% FastAPI Nodes (Auto-Scaling)
     subgraph FastAPI Cluster
-        N1[Node 1: Port 8000]
-        N2[Node 2: Port 8001]
-        N3[Node 3: Port 8002]
-        N4[Node 4: Port 8003]
+        N1[Node 1]
+        N2[Node 2]
+        N3[...]
+        N4[Node N]
     end
     
     LB --> N1
@@ -34,15 +34,17 @@ graph TD
     N4 <-->|Pub/Sub & Cache| R
 
     %% PostgreSQL Database
-    N1 -->|AsyncPG| DB[(PostgreSQL)]
+    N1 -->|AsyncPG| DB[(PostgreSQL with GIN Indexes)]
     N2 -->|AsyncPG| DB
     N3 -->|AsyncPG| DB
     N4 -->|AsyncPG| DB
 
     %% Background Workers & AI
-    R -->|Task Queue| CW[Celery Workers]
-    CW -->|Read/Write| DB
-    CW <-->|Tool Calling| OAI((OpenAI API))
+    subgraph AI Pipeline
+        R -->|Task Queue| CW[Celery Workers]
+        CW -->|Semantic Search| DB
+        CW <-->|Function Calling / RAG| OAI((OpenAI API))
+    end
 ```
 
 * **API & WebSocket Layer:** Stateless FastAPI nodes handle incoming HTTP REST requests and maintain persistent WebSocket connections in memory.
