@@ -8,6 +8,43 @@ Echo is a distributed real-time chat application built with FastAPI, PostgreSQL,
 
 The system operates across several decoupled layers to ensure high availability and responsiveness:
 
+```mermaid
+graph TD
+    %% Clients
+    C1[Client A] -->|HTTPS / WSS| LB[Load Balancer / Proxy]
+    C2[Client B] -->|HTTPS / WSS| LB
+    
+    %% FastAPI Nodes
+    subgraph FastAPI Cluster
+        N1[Node 1: Port 8000]
+        N2[Node 2: Port 8001]
+        N3[Node 3: Port 8002]
+        N4[Node 4: Port 8003]
+    end
+    
+    LB --> N1
+    LB --> N2
+    LB --> N3
+    LB --> N4
+
+    %% Redis Backplane
+    N1 <-->|Pub/Sub & Cache| R[(Redis)]
+    N2 <-->|Pub/Sub & Cache| R
+    N3 <-->|Pub/Sub & Cache| R
+    N4 <-->|Pub/Sub & Cache| R
+
+    %% PostgreSQL Database
+    N1 -->|AsyncPG| DB[(PostgreSQL)]
+    N2 -->|AsyncPG| DB
+    N3 -->|AsyncPG| DB
+    N4 -->|AsyncPG| DB
+
+    %% Background Workers & AI
+    R -->|Task Queue| CW[Celery Workers]
+    CW -->|Read/Write| DB
+    CW <-->|Tool Calling| OAI((OpenAI API))
+```
+
 * **API & WebSocket Layer:** Stateless FastAPI nodes handle incoming HTTP REST requests and maintain persistent WebSocket connections in memory.
 * **Storage Layer:** A PostgreSQL database serves as the single source of truth for users, channels, workspaces, and chat history.
 * **Messaging Backplane:** A Redis server provides a Pub/Sub mechanism to broadcast events across the isolated FastAPI nodes.
